@@ -402,7 +402,7 @@ class VoiceTypeApp:
             loaded = WhisperCppModel(
                 ggml_path,
                 n_threads=threads,
-                params_sampling_strategy=1,
+                params_sampling_strategy=0,
                 redirect_whispercpp_logs_to=os.devnull,
             )
 
@@ -521,10 +521,12 @@ class VoiceTypeApp:
 
             lang = self.cfg.get("language", "pt")
             prompt = (self.cfg.get("initial_prompt") or "").strip()
+            dur_sec = len(audio) / SAMPLE_RATE
+            audio_ctx = min(1500, max(192, int(dur_sec * 50) + 128)) if dur_sec < 25.0 else 0
             kwargs = {
                 "language": lang,
                 "no_timestamps": True,
-                "beam_search": {"beam_size": 2, "patience": -1.0},
+                "audio_ctx": audio_ctx,
                 "temperature": 0.0,
                 "no_context": True,
             }

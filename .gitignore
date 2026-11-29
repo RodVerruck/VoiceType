@@ -10,6 +10,7 @@ build/
 dist/
 *.spec
 *.lnk
+*.zip
 
 # Modelos binários grandes (hospedar em Releases ou baixar separadamente)
 models/*.bin
