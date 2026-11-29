@@ -38,6 +38,4 @@
 
 O **VoiceType** é gratuito e de código aberto (Licença MIT). Se ele economiza seu tempo no dia a dia, considere fazer uma doação de qualquer valor:
 
-- **Pix:** *(adicione sua chave Pix ou link LivePix aqui)*
-- **Ko-fi / Buy Me a Coffee:** *(adicione seu link aqui)*
-- **GitHub Sponsors:** *(adicione seu link aqui)*
+- **Ko-fi:** [https://ko-fi.com/rodrigoverruck](https://ko-fi.com/rodrigoverruck)

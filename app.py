@@ -63,7 +63,7 @@ DEFAULT_CONFIG = {
     "sound_feedback": True,
     "auto_paste": True,
     "show_floating": True,
-    "support_url": "",
+    "support_url": "https://ko-fi.com/rodrigoverruck",
     "pos_x": None,
     "pos_y": None,
     "device_index": None,
@@ -521,14 +521,10 @@ class VoiceTypeApp:
 
             lang = self.cfg.get("language", "pt")
             prompt = (self.cfg.get("initial_prompt") or "").strip()
-            dur_sec = len(audio) / SAMPLE_RATE
-            model_name = (self.cfg.get("model_size") or "").lower()
-            # Modelos large-v3/turbo alucinam com audio_ctx reduzido; manter padrão (0 = 1500)
-            audio_ctx = 0 if ("large" in model_name or dur_sec >= 25.0) else min(1500, max(192, int(dur_sec * 50) + 128))
             kwargs = {
                 "language": lang,
                 "no_timestamps": True,
-                "audio_ctx": audio_ctx,
+                "audio_ctx": 0,
                 "temperature": 0.0,
                 "no_context": True,
             }

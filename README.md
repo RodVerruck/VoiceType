@@ -57,8 +57,6 @@ python app.py
 
 VoiceType is free and open source under the **MIT License**. If it saves you time every day, consider supporting its development:
 
-- **Ko-fi / Buy Me a Coffee:** *(add your link here)*
-- **GitHub Sponsors:** *(add your link here)*
-- **Gumroad (Pay What You Want):** *(add your link here)*
+- **Ko-fi:** [https://ko-fi.com/rodrigoverruck](https://ko-fi.com/rodrigoverruck)
 
 Every contribution helps keep the project updated with new features!
