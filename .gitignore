@@ -1,0 +1,19 @@
+# Ambientes virtuais e cache Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Builds e empacotamento
+build/
+dist/
+*.spec
+*.lnk
+
+# Modelos binários grandes (hospedar em Releases ou baixar separadamente)
+models/*.bin
+models/*.pt
+
+# Configurações locais do usuário
+config.json
