@@ -4,8 +4,7 @@
 
 [🇧🇷 Leia em Português](README.pt-BR.md)
 
-<!-- Tip: Record a 10-second GIF showing Alt+Q -> speak -> auto-paste and place it here! -->
-<!-- ![VoiceType Demo](demo.gif) -->
+![VoiceType Demo](demo.gif)
 
 ## Why VoiceType?
 

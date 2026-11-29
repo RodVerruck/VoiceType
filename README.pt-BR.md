@@ -4,6 +4,8 @@
 
 [🇺🇸 Read in English](README.md)
 
+![VoiceType Demo](demo.gif)
+
 ## Por que usar o VoiceType?
 
 - **100% Privado e Offline:** Sua voz nunca sai do computador. Perfeito para trabalho corporativo, anotações confidenciais, código e escrita.
