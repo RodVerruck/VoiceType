@@ -26,7 +26,7 @@
 
 ### Option 2: Run from Source (Python 3.10+)
 ```powershell
-git clone https://github.com/YOUR_USERNAME/VoiceType.git
+git clone https://github.com/RodVerruck/VoiceType.git
 cd VoiceType
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
