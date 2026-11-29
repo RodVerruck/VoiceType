@@ -522,7 +522,9 @@ class VoiceTypeApp:
             lang = self.cfg.get("language", "pt")
             prompt = (self.cfg.get("initial_prompt") or "").strip()
             dur_sec = len(audio) / SAMPLE_RATE
-            audio_ctx = min(1500, max(192, int(dur_sec * 50) + 128)) if dur_sec < 25.0 else 0
+            model_name = (self.cfg.get("model_size") or "").lower()
+            # Modelos large-v3/turbo alucinam com audio_ctx reduzido; manter padrão (0 = 1500)
+            audio_ctx = 0 if ("large" in model_name or dur_sec >= 25.0) else min(1500, max(192, int(dur_sec * 50) + 128))
             kwargs = {
                 "language": lang,
                 "no_timestamps": True,
