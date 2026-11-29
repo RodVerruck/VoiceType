@@ -401,10 +401,11 @@ class VoiceTypeApp:
             if ggml_path is None:
                 raise FileNotFoundError(f"Arquivo do modelo não encontrado em: {MODELS_DIR}")
 
+            use_beam = "large" not in target.lower()
             loaded = WhisperCppModel(
                 ggml_path,
                 n_threads=threads,
-                params_sampling_strategy=0,
+                params_sampling_strategy=(1 if use_beam else 0),
                 redirect_whispercpp_logs_to=os.devnull,
             )
 
@@ -523,13 +524,19 @@ class VoiceTypeApp:
 
             lang = self.cfg.get("language", "pt")
             prompt = (self.cfg.get("initial_prompt") or "").strip()
+            dur_sec = len(audio) / SAMPLE_RATE
+            model_name = (self.cfg.get("model_size") or "").lower()
+            is_large = "large" in model_name
+            audio_ctx = 0 if (is_large or dur_sec >= 25.0) else min(1500, max(192, int(dur_sec * 50) + 128))
             kwargs = {
                 "language": lang,
                 "no_timestamps": True,
-                "audio_ctx": 0,
+                "audio_ctx": audio_ctx,
                 "temperature": 0.0,
                 "no_context": True,
             }
+            if not is_large:
+                kwargs["beam_search"] = {"beam_size": 2, "patience": -1.0}
             if prompt:
                 kwargs["initial_prompt"] = prompt
 
