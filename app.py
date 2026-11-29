@@ -9,6 +9,7 @@ Recursos:
 """
 
 import ctypes
+import difflib
 import io
 import json
 import os
@@ -187,6 +188,7 @@ class VoiceTypeApp:
         # Menu de contexto do botão flutuante
         self.popup_menu = tk.Menu(self.root, tearoff=0)
         self.popup_menu.add_command(label="Gravar / Parar (Alt+Q)", command=self.toggle_recording)
+        self.popup_menu.add_command(label="Ensinar correção...", command=self.open_learn_dialog)
         self.popup_menu.add_command(label="Copiar última transcrição", command=self.copy_last_text)
         self.popup_menu.add_separator()
         self.popup_menu.add_command(label="Ocultar botão flutuante", command=self.hide_floating)
@@ -540,10 +542,183 @@ class VoiceTypeApp:
 
     def _apply_replacements(self, text: str) -> str:
         replacements = self.cfg.get("replacements") or {}
-        for wrong, right in replacements.items():
+        # Aplica primeiro termos mais longos (frases) antes de palavras avulsas
+        for wrong, right in sorted(replacements.items(), key=lambda kv: len(kv[0]), reverse=True):
             if wrong:
                 text = re.sub(rf"\b{re.escape(wrong)}\b", right, text, flags=re.IGNORECASE)
         return text
+
+    def _learn_pair(self, wrong: str, right: str) -> bool:
+        w = wrong.strip().strip(".,;:!?\"'()[]{}")
+        r = right.strip().strip(".,;:!?\"'()[]{}")
+        if not w or not r or w.lower() == r.lower():
+            return False
+        repl = self.cfg.setdefault("replacements", {})
+        repl[w.lower()] = r
+        # Reforça o termo correto no initial_prompt para ajudar o Whisper acusticamente
+        prompt = (self.cfg.get("initial_prompt") or "").strip()
+        if r.lower() not in prompt.lower() and len(prompt) < 420:
+            self.cfg["initial_prompt"] = (f"{prompt}, {r}" if prompt else r)
+        save_config(self.cfg)
+        return True
+
+    def open_learn_dialog(self):
+        if getattr(self, "_learn_win", None) is not None:
+            try:
+                if self._learn_win.winfo_exists():
+                    self._learn_win.lift()
+                    self._learn_win.focus_force()
+                    return
+            except Exception:
+                pass
+
+        win = tk.Toplevel(self.root)
+        self._learn_win = win
+        win.title("VoiceType — Ensinar Correção")
+        win.configure(bg="#0F172A")
+        win.attributes("-topmost", True)
+        win.resizable(False, False)
+
+        w, h = 500, 520
+        sx = (win.winfo_screenwidth() - w) // 2
+        sy = (win.winfo_screenheight() - h) // 2
+        win.geometry(f"{w}x{h}+{sx}+{sy}")
+
+        lbl_fg = "#E2E8F0"
+        muted_fg = "#94A3B8"
+        entry_bg = "#1E293B"
+
+        pad_frame = tk.Frame(win, bg="#0F172A", padx=16, pady=14)
+        pad_frame.pack(fill="both", expand=True)
+
+        # Seção 1: Corrigir última transcrição
+        tk.Label(
+            pad_frame,
+            text="1. Corrigir última transcrição (edite o que ficou errado):",
+            bg="#0F172A", fg=lbl_fg, font=("Segoe UI", 10, "bold"), anchor="w",
+        ).pack(fill="x")
+
+        original_text = self.last_text or ""
+        txt_box = tk.Text(
+            pad_frame, height=4, bg=entry_bg, fg="#FFFFFF", insertbackground="#38BDF8",
+            font=("Segoe UI", 10), relief="flat", wrap="word", padx=8, pady=6,
+        )
+        txt_box.pack(fill="x", pady=(6, 6))
+        txt_box.insert("1.0", original_text)
+
+        status_var = tk.StringVar(value="")
+
+        def learn_from_sentence():
+            edited = txt_box.get("1.0", "end").strip()
+            if not original_text.strip():
+                status_var.set("Nenhuma transcrição recente para comparar. Use o campo abaixo.")
+                return
+            orig_words = original_text.split()
+            edit_words = edited.split()
+            sm = difflib.SequenceMatcher(None, [x.lower() for x in orig_words], [x.lower() for x in edit_words])
+            learned = []
+            for tag, i1, i2, j1, j2 in sm.get_opcodes():
+                if tag == "replace":
+                    w_part = " ".join(orig_words[i1:i2])
+                    r_part = " ".join(edit_words[j1:j2])
+                    if self._learn_pair(w_part, r_part):
+                        learned.append(f"'{w_part}' → '{r_part}'")
+            if edited:
+                self.last_text = edited
+                pyperclip.copy(edited)
+            refresh_list()
+            if learned:
+                status_var.set("Aprendido e copiado: " + ", ".join(learned))
+            else:
+                status_var.set("Texto copiado! Nenhuma palavra alterada foi detectada.")
+
+        tk.Button(
+            pad_frame, text="Aprender da frase e Copiar", command=learn_from_sentence,
+            bg="#0284C7", fg="#FFFFFF", activebackground="#0369A1", activeforeground="#FFFFFF",
+            relief="flat", font=("Segoe UI", 9, "bold"), padx=12, pady=6, cursor="hand2",
+        ).pack(anchor="e", pady=(0, 12))
+
+        # Seção 2: Ensinar manualmente (De -> Para)
+        tk.Label(
+            pad_frame,
+            text="2. Ou ensine uma palavra/frase diretamente:",
+            bg="#0F172A", fg=lbl_fg, font=("Segoe UI", 10, "bold"), anchor="w",
+        ).pack(fill="x")
+
+        row = tk.Frame(pad_frame, bg="#0F172A")
+        row.pack(fill="x", pady=(6, 6))
+
+        left_col = tk.Frame(row, bg="#0F172A")
+        left_col.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Label(left_col, text="Quando transcrever (errado):", bg="#0F172A", fg=muted_fg, font=("Segoe UI", 8)).pack(anchor="w")
+        wrong_entry = tk.Entry(left_col, bg=entry_bg, fg="#FFFFFF", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10))
+        wrong_entry.pack(fill="x", ipady=4, pady=(2, 0))
+
+        right_col = tk.Frame(row, bg="#0F172A")
+        right_col.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        tk.Label(right_col, text="Corrigir para (certo):", bg="#0F172A", fg=muted_fg, font=("Segoe UI", 8)).pack(anchor="w")
+        right_entry = tk.Entry(right_col, bg=entry_bg, fg="#FFFFFF", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10))
+        right_entry.pack(fill="x", ipady=4, pady=(2, 0))
+
+        def add_manual():
+            w_txt = wrong_entry.get().strip()
+            r_txt = right_entry.get().strip()
+            if self._learn_pair(w_txt, r_txt):
+                wrong_entry.delete(0, "end")
+                right_entry.delete(0, "end")
+                refresh_list()
+                status_var.set(f"Aprendido: '{w_txt}' → '{r_txt}'")
+            else:
+                status_var.set("Preencha os dois campos com palavras diferentes.")
+
+        tk.Button(
+            pad_frame, text="Adicionar correção", command=add_manual,
+            bg="#10B981", fg="#FFFFFF", activebackground="#059669", activeforeground="#FFFFFF",
+            relief="flat", font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2",
+        ).pack(anchor="e", pady=(2, 10))
+
+        # Seção 3: Lista de correções salvas
+        tk.Label(
+            pad_frame, text="Correções aprendidas:",
+            bg="#0F172A", fg=muted_fg, font=("Segoe UI", 9), anchor="w",
+        ).pack(fill="x")
+
+        listbox = tk.Listbox(
+            pad_frame, height=6, bg=entry_bg, fg="#E2E8F0", selectbackground="#0284C7",
+            relief="flat", font=("Segoe UI", 9),
+        )
+        listbox.pack(fill="both", expand=True, pady=(4, 6))
+
+        def refresh_list():
+            listbox.delete(0, "end")
+            for k, v in (self.cfg.get("replacements") or {}).items():
+                listbox.insert("end", f"{k}  →  {v}")
+
+        def remove_selected():
+            sel = listbox.curselection()
+            if not sel:
+                return
+            item_txt = listbox.get(sel[0])
+            key = item_txt.split("  →  ")[0]
+            repl = self.cfg.get("replacements") or {}
+            if key in repl:
+                del repl[key]
+                save_config(self.cfg)
+                refresh_list()
+                status_var.set(f"Removido: '{key}'")
+
+        bottom_row = tk.Frame(pad_frame, bg="#0F172A")
+        bottom_row.pack(fill="x")
+        tk.Label(bottom_row, textvariable=status_var, bg="#0F172A", fg="#38BDF8", font=("Segoe UI", 8), anchor="w").pack(side="left", fill="x", expand=True)
+        tk.Button(
+            bottom_row, text="Remover selecionada", command=remove_selected,
+            bg="#334155", fg="#E2E8F0", activebackground="#475569", activeforeground="#FFFFFF",
+            relief="flat", font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2",
+        ).pack(side="right")
+
+        refresh_list()
+        if not original_text.strip():
+            wrong_entry.focus_set()
 
     # --- Fila de eventos da UI ---
     def _process_ui_queue(self):
@@ -592,6 +767,8 @@ class VoiceTypeApp:
                     self.show_floating()
                 elif kind == "hide_floating":
                     self.hide_floating()
+                elif kind == "open_learn":
+                    self.open_learn_dialog()
                 elif kind == "quit":
                     self._cleanup_and_exit()
         except queue.Empty:
@@ -625,6 +802,9 @@ class VoiceTypeApp:
             if self.last_text:
                 pyperclip.copy(self.last_text)
 
+        def on_open_learn(_icon, _item):
+            self.ui_queue.put(("open_learn", None))
+
         def on_toggle_sound(_icon, _item):
             self.cfg["sound_feedback"] = not self.cfg.get("sound_feedback", True)
             save_config(self.cfg)
@@ -651,6 +831,7 @@ class VoiceTypeApp:
 
         menu_items = [
             pystray.MenuItem("Gravar / Parar (Alt+Q)", on_toggle, default=True),
+            pystray.MenuItem("Ensinar correção...", on_open_learn),
             pystray.MenuItem("Copiar última transcrição", on_copy_last),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
