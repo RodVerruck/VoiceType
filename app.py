@@ -43,7 +43,9 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-CONFIG_PATH = os.path.join(APP_DIR, "config.json")
+USER_DATA_DIR = os.path.join(os.environ.get("APPDATA") or APP_DIR, "VoiceType") if getattr(sys, "frozen", False) else APP_DIR
+CONFIG_PATH = os.path.join(USER_DATA_DIR, "config.json")
+LEGACY_CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 MODELS_DIR = os.path.join(APP_DIR, "models")
 SAMPLE_RATE = 16000
 
@@ -62,6 +64,7 @@ DEFAULT_CONFIG = {
     "pos_x": None,
     "pos_y": None,
     "device_index": None,
+    "device_name": None,
 }
 
 I18N = {
@@ -80,6 +83,8 @@ I18N = {
         "speech_lang": "Speech language",
         "lang_auto": "Auto-detect",
         "ui_lang": "Interface language",
+        "microphone": "Microphone",
+        "mic_default": "Windows Default (auto)",
         "whisper_model": "Whisper model (C++)",
         "model_base": "base (fastest)",
         "model_small": "small (recommended)",
@@ -124,6 +129,8 @@ I18N = {
         "speech_lang": "Idioma da fala",
         "lang_auto": "Detectar automaticamente",
         "ui_lang": "Idioma da interface",
+        "microphone": "Microfone",
+        "mic_default": "Padrão do Windows (automático)",
         "whisper_model": "Modelo Whisper (C++)",
         "model_base": "base (mais rápido)",
         "model_small": "small (recomendado)",
@@ -168,9 +175,10 @@ STATE_COLORS = {
 
 def load_config() -> dict:
     cfg = dict(DEFAULT_CONFIG)
-    if os.path.exists(CONFIG_PATH):
+    source_path = CONFIG_PATH if os.path.exists(CONFIG_PATH) else LEGACY_CONFIG_PATH
+    if os.path.exists(source_path):
         try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            with open(source_path, "r", encoding="utf-8") as f:
                 cfg.update(json.load(f))
         except Exception:
             pass
@@ -179,6 +187,7 @@ def load_config() -> dict:
 
 def save_config(cfg: dict) -> None:
     try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
     except Exception:
@@ -552,9 +561,56 @@ class VoiceTypeApp:
         else:
             self._stop_and_transcribe()
 
+    def _refresh_audio_devices(self):
+        """Reinicializa o PortAudio para enxergar headsets conectados/desconectados em tempo real."""
+        try:
+            sd._terminate()
+            sd._initialize()
+        except Exception:
+            pass
+
+    def _list_input_devices(self) -> list[tuple[int, str]]:
+        """Lista os microfones de entrada do hostapi padrão do Windows (sem duplicatas)."""
+        self._refresh_audio_devices()
+        try:
+            default_api = sd.default.hostapi
+            devices = sd.query_devices()
+        except Exception:
+            return []
+
+        seen: set[str] = set()
+        result: list[tuple[int, str]] = []
+        for idx, info in enumerate(devices):
+            if info.get("max_input_channels", 0) <= 0:
+                continue
+            if default_api is not None and info.get("hostapi") != default_api:
+                continue
+            name = (info.get("name") or "").strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            result.append((idx, name))
+        return result
+
+    def _resolve_input_device(self):
+        """Atualiza dispositivos e resolve o microfone escolhido pelo nome (ou padrão do Windows)."""
+        self._refresh_audio_devices()
+        target_name = (self.cfg.get("device_name") or "").strip()
+        if target_name:
+            try:
+                default_api = sd.default.hostapi
+                for idx, info in enumerate(sd.query_devices()):
+                    if info.get("max_input_channels", 0) > 0 and (info.get("name") or "").strip() == target_name:
+                        if default_api is None or info.get("hostapi") == default_api:
+                            return idx
+            except Exception:
+                pass
+            return None
+        return self.cfg.get("device_index")
+
     def _start_recording(self):
         self.audio_chunks = []
-        dev = self.cfg.get("device_index")
+        dev = self._resolve_input_device()
 
         def _callback(indata, _frames, _time_info, status):
             if status:
@@ -607,6 +663,59 @@ class VoiceTypeApp:
         self._set_state("transcribing")
         threading.Thread(target=self._transcribe_worker, args=(audio,), daemon=True).start()
 
+    def _has_speech_energy(self, audio: np.ndarray) -> tuple[bool, float]:
+        """Verifica se o áudio tem energia compatível com voz humana (evita alucinações em silêncio/zumbido)."""
+        if len(audio) == 0:
+            return False, 0.0
+        rms = float(np.sqrt(np.mean(audio * audio)))
+        if rms < 0.002:
+            return False, rms
+
+        if rms < 0.006 and len(audio) >= 512:
+            freqs = np.fft.rfftfreq(len(audio), d=1.0 / SAMPLE_RATE)
+            mag2 = np.abs(np.fft.rfft(audio)) ** 2
+            total_energy = float(np.sum(mag2)) + 1e-12
+            vocal_mask = (freqs >= 250.0) & (freqs <= 3500.0)
+            vocal_ratio = float(np.sum(mag2[vocal_mask])) / total_energy
+            if vocal_ratio < 0.25:
+                return False, rms
+        return True, rms
+
+    def _filter_hallucinations(self, text: str, dur_sec: float, raw_rms: float) -> str:
+        """Remove alucinações clássicas do Whisper em silêncio, ruído ou fim de legenda."""
+        cleaned = re.sub(r"[\[\(]\s*(?:m[uú]sica|music|sil[eê]ncio|silence|inaud[ií]vel|applause|aplausos|risos|laughter)\s*[\]\)]", "", text, flags=re.IGNORECASE)
+        cleaned = cleaned.replace("♪", "").strip()
+        if not cleaned:
+            return ""
+
+        norm = re.sub(r"[^\w\s]", "", cleaned.lower()).strip()
+        if not norm:
+            return ""
+
+        always_hallucinations = {
+            "legendas pela comunidade",
+            "legendas pela comunidade amaraorg",
+            "legendado por",
+            "obrigado por assistir",
+            "obrigada por assistir",
+            "inscreva se no canal",
+            "thanks for watching",
+            "thank you for watching",
+            "subtitles by",
+            "amaraorg",
+            "please subscribe",
+        }
+        if any(phrase in norm for phrase in always_hallucinations):
+            return ""
+
+        ambiguous_short = {"obrigado", "obrigada", "thank you", "thanks", "you", "bye"}
+        if norm in ambiguous_short and (raw_rms < 0.008 or dur_sec < 0.6):
+            return ""
+
+        # Colapsa loops repetitivos do Whisper (ex: "não não não não não")
+        cleaned = re.sub(r"\b(\w+)(?:\s+\1){4,}\b", r"\1", cleaned, flags=re.IGNORECASE).strip()
+        return cleaned
+
     def _transcribe_worker(self, audio: np.ndarray):
         try:
             with self.model_lock:
@@ -630,23 +739,33 @@ class VoiceTypeApp:
                 i1 = min(len(audio), int(active[-1]) + pad)
                 audio = audio[i0:i1]
 
-            # Normalização suave quando o volume da fala estiver baixo
-            peak = float(np.max(np.abs(audio)))
-            if 0.003 < peak < 0.5:
-                audio = audio * (0.7 / peak)
+            has_voice, raw_rms = self._has_speech_energy(audio)
+            if not has_voice:
+                self.ui_queue.put(("transcribed", ""))
+                return
+
+            dur_sec = len(audio) / SAMPLE_RATE
+
+            # Normalização robusta (usa percentil 99 para que estalos de tecla não abafem a voz)
+            speech_level = float(np.percentile(np.abs(audio), 99))
+            if 0.003 < speech_level < 0.45:
+                gain = min(15.0, 0.55 / speech_level)
+                audio = np.clip(audio * gain, -1.0, 1.0)
 
             lang = (self.cfg.get("language") or "auto").strip()
             prompt = (self.cfg.get("initial_prompt") or "").strip()
-            dur_sec = len(audio) / SAMPLE_RATE
             model_name = (self.cfg.get("model_size") or "").lower()
             is_large = "large" in model_name
-            audio_ctx = 0 if (is_large or dur_sec >= 25.0) else min(1500, max(192, int(dur_sec * 50) + 128))
             kwargs = {
                 "language": "" if lang == "auto" else lang,
                 "no_timestamps": True,
-                "audio_ctx": audio_ctx,
+                "audio_ctx": 0,
                 "temperature": 0.0,
                 "no_context": True,
+                "suppress_blank": True,
+                "suppress_nst": True,
+                "no_speech_thold": 0.6,
+                "entropy_thold": 2.4,
             }
             if not is_large:
                 kwargs["beam_search"] = {"beam_size": 4, "patience": -1.0}
@@ -655,7 +774,9 @@ class VoiceTypeApp:
 
             segments = model.transcribe(audio, **kwargs)
             text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
-            text = self._apply_replacements(text)
+            text = self._filter_hallucinations(text, dur_sec, raw_rms)
+            if text:
+                text = self._apply_replacements(text)
             self.ui_queue.put(("transcribed", text))
         except Exception as e:
             self.ui_queue.put(("error", f"Erro na transcrição: {e}"))
@@ -1090,12 +1211,35 @@ class VoiceTypeApp:
         if not available_models:
             available_models = [("small", self.t("model_small"))]
 
+        def make_mic_cb(dev_name: str | None):
+            def _cb(_icon, _item):
+                self.cfg["device_name"] = dev_name
+                self.cfg["device_index"] = None
+                save_config(self.cfg)
+            return _cb
+
+        def is_mic_checked(dev_name: str | None):
+            return lambda _item: (self.cfg.get("device_name") or None) == dev_name
+
+        def mic_menu_items():
+            items = [
+                pystray.MenuItem(self.t("mic_default"), make_mic_cb(None), checked=is_mic_checked(None)),
+                pystray.Menu.SEPARATOR,
+            ]
+            for _idx, name in self._list_input_devices():
+                items.append(pystray.MenuItem(name, make_mic_cb(name), checked=is_mic_checked(name)))
+            return items
+
         menu_items = [
             pystray.MenuItem(f"{self.t('record_toggle')} ({self._hotkey_label()})", on_toggle, default=True),
             pystray.MenuItem(self.t("change_hotkey"), on_open_hotkey),
             pystray.MenuItem(self.t("learn_correction"), on_open_learn),
             pystray.MenuItem(self.t("copy_last"), on_copy_last),
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                self.t("microphone"),
+                pystray.Menu(mic_menu_items),
+            ),
             pystray.MenuItem(
                 self.t("show_floating"),
                 on_show_hide,

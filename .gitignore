@@ -8,6 +8,8 @@ __pycache__/
 # Builds e empacotamento
 build/
 dist/
+msix/stage/
+msix/*.msix
 *.spec
 *.lnk
 *.zip
