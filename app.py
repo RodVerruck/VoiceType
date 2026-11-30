@@ -49,17 +49,10 @@ SAMPLE_RATE = 16000
 
 DEFAULT_CONFIG = {
     "model_size": "small",
-    "language": "pt",
-    "initial_prompt": (
-        "Transcrição em português brasileiro. Termos técnicos e em inglês: "
-        "oversized, deploy, commit, pull request, branch, API, endpoint, "
-        "prompt, script, layout, feedback, upload, download, login, bug, feature."
-    ),
-    "replacements": {
-        "bin size": "beam_size",
-        "oversize it": "oversized",
-        "over size it": "oversized",
-    },
+    "ui_language": "en",
+    "language": "auto",
+    "initial_prompt": "",
+    "replacements": {},
     "hotkey": "<alt>+q",
     "sound_feedback": True,
     "auto_paste": True,
@@ -69,6 +62,81 @@ DEFAULT_CONFIG = {
     "pos_x": None,
     "pos_y": None,
     "device_index": None,
+}
+
+I18N = {
+    "en": {
+        "record_toggle": "Record / Stop (Alt+Q)",
+        "learn_correction": "Learn correction...",
+        "copy_last": "Copy last transcription",
+        "show_floating": "Show floating button",
+        "hide_floating": "Hide floating button",
+        "auto_paste": "Auto-Paste",
+        "insert_mode": "Insert mode",
+        "mode_clipboard": "Clipboard (Ctrl+V — faster)",
+        "mode_type": "Direct typing (best for terminals)",
+        "sound_alerts": "Sound alerts",
+        "speech_lang": "Speech language",
+        "lang_auto": "Auto-detect",
+        "ui_lang": "Interface language",
+        "whisper_model": "Whisper model (C++)",
+        "model_base": "base (fastest)",
+        "model_small": "small (recommended)",
+        "model_turbo": "large-v3-turbo (best accuracy)",
+        "support": "Support this project",
+        "quit": "Quit",
+        "learn_title": "VoiceType — Learn Correction",
+        "learn_sec1": "1. Fix last transcription (edit what went wrong):",
+        "learn_btn1": "Learn from sentence & Copy",
+        "learn_no_recent": "No recent transcription to compare. Use the fields below.",
+        "learn_learned_prefix": "Learned & copied: ",
+        "learn_no_diff": "Copied! No changed words were detected.",
+        "learn_sec2": "2. Or teach a word/phrase directly:",
+        "learn_wrong_lbl": "When transcribed (wrong):",
+        "learn_right_lbl": "Replace with (correct):",
+        "learn_btn2": "Add correction",
+        "learn_added": "Learned:",
+        "learn_invalid": "Fill both fields with different words.",
+        "learn_sec3": "Learned corrections:",
+        "learn_remove": "Remove selected",
+        "learn_removed": "Removed:",
+    },
+    "pt": {
+        "record_toggle": "Gravar / Parar (Alt+Q)",
+        "learn_correction": "Ensinar correção...",
+        "copy_last": "Copiar última transcrição",
+        "show_floating": "Mostrar botão flutuante",
+        "hide_floating": "Ocultar botão flutuante",
+        "auto_paste": "Colar automaticamente (Auto-Paste)",
+        "insert_mode": "Modo de inserção",
+        "mode_clipboard": "Clipboard (Ctrl+V — mais rápido)",
+        "mode_type": "Digitar direto (ideal para terminais)",
+        "sound_alerts": "Som de aviso",
+        "speech_lang": "Idioma da fala",
+        "lang_auto": "Detectar automaticamente",
+        "ui_lang": "Idioma da interface",
+        "whisper_model": "Modelo Whisper (C++)",
+        "model_base": "base (mais rápido)",
+        "model_small": "small (recomendado)",
+        "model_turbo": "large-v3-turbo (máxima precisão)",
+        "support": "Apoiar o projeto",
+        "quit": "Sair",
+        "learn_title": "VoiceType — Ensinar Correção",
+        "learn_sec1": "1. Corrigir última transcrição (edite o que ficou errado):",
+        "learn_btn1": "Aprender da frase e Copiar",
+        "learn_no_recent": "Nenhuma transcrição recente para comparar. Use o campo abaixo.",
+        "learn_learned_prefix": "Aprendido e copiado: ",
+        "learn_no_diff": "Texto copiado! Nenhuma palavra alterada foi detectada.",
+        "learn_sec2": "2. Ou ensine uma palavra/frase diretamente:",
+        "learn_wrong_lbl": "Quando transcrever (errado):",
+        "learn_right_lbl": "Corrigir para (certo):",
+        "learn_btn2": "Adicionar correção",
+        "learn_added": "Aprendido:",
+        "learn_invalid": "Preencha os dois campos com palavras diferentes.",
+        "learn_sec3": "Correções aprendidas:",
+        "learn_remove": "Remover selecionada",
+        "learn_removed": "Removido:",
+    },
 }
 
 # Cores por estado
@@ -188,12 +256,7 @@ class VoiceTypeApp:
 
         # Menu de contexto do botão flutuante
         self.popup_menu = tk.Menu(self.root, tearoff=0)
-        self.popup_menu.add_command(label="Gravar / Parar (Alt+Q)", command=self.toggle_recording)
-        self.popup_menu.add_command(label="Ensinar correção...", command=self.open_learn_dialog)
-        self.popup_menu.add_command(label="Copiar última transcrição", command=self.copy_last_text)
-        self.popup_menu.add_separator()
-        self.popup_menu.add_command(label="Ocultar botão flutuante", command=self.hide_floating)
-        self.popup_menu.add_command(label="Sair", command=self.quit_app)
+        self._build_popup_menu()
 
         self._apply_no_activate()
 
@@ -214,6 +277,19 @@ class VoiceTypeApp:
         # Loop de atualização da UI
         self.root.after(50, self._process_ui_queue)
         self.root.after(450, self._pulse_tick)
+
+    def t(self, key: str) -> str:
+        lang = self.cfg.get("ui_language", "en")
+        return I18N.get(lang, I18N["en"]).get(key, I18N["en"].get(key, key))
+
+    def _build_popup_menu(self):
+        self.popup_menu.delete(0, "end")
+        self.popup_menu.add_command(label=self.t("record_toggle"), command=self.toggle_recording)
+        self.popup_menu.add_command(label=self.t("learn_correction"), command=self.open_learn_dialog)
+        self.popup_menu.add_command(label=self.t("copy_last"), command=self.copy_last_text)
+        self.popup_menu.add_separator()
+        self.popup_menu.add_command(label=self.t("hide_floating"), command=self.hide_floating)
+        self.popup_menu.add_command(label=self.t("quit"), command=self.quit_app)
 
     def _apply_no_activate(self):
         """Impede que clicar no botão flutuante roube o foco da janela onde o usuário está digitando."""
@@ -538,14 +614,14 @@ class VoiceTypeApp:
             if 0.003 < peak < 0.5:
                 audio = audio * (0.7 / peak)
 
-            lang = self.cfg.get("language", "pt")
+            lang = (self.cfg.get("language") or "auto").strip()
             prompt = (self.cfg.get("initial_prompt") or "").strip()
             dur_sec = len(audio) / SAMPLE_RATE
             model_name = (self.cfg.get("model_size") or "").lower()
             is_large = "large" in model_name
             audio_ctx = 0 if (is_large or dur_sec >= 25.0) else min(1500, max(192, int(dur_sec * 50) + 128))
             kwargs = {
-                "language": lang,
+                "language": "" if lang == "auto" else lang,
                 "no_timestamps": True,
                 "audio_ctx": audio_ctx,
                 "temperature": 0.0,
@@ -597,7 +673,7 @@ class VoiceTypeApp:
 
         win = tk.Toplevel(self.root)
         self._learn_win = win
-        win.title("VoiceType — Ensinar Correção")
+        win.title(self.t("learn_title"))
         win.configure(bg="#0F172A")
         win.attributes("-topmost", True)
         win.resizable(False, False)
@@ -617,7 +693,7 @@ class VoiceTypeApp:
         # Seção 1: Corrigir última transcrição
         tk.Label(
             pad_frame,
-            text="1. Corrigir última transcrição (edite o que ficou errado):",
+            text=self.t("learn_sec1"),
             bg="#0F172A", fg=lbl_fg, font=("Segoe UI", 10, "bold"), anchor="w",
         ).pack(fill="x")
 
@@ -634,7 +710,7 @@ class VoiceTypeApp:
         def learn_from_sentence():
             edited = txt_box.get("1.0", "end").strip()
             if not original_text.strip():
-                status_var.set("Nenhuma transcrição recente para comparar. Use o campo abaixo.")
+                status_var.set(self.t("learn_no_recent"))
                 return
             orig_words = original_text.split()
             edit_words = edited.split()
@@ -651,12 +727,12 @@ class VoiceTypeApp:
                 pyperclip.copy(edited)
             refresh_list()
             if learned:
-                status_var.set("Aprendido e copiado: " + ", ".join(learned))
+                status_var.set(self.t("learn_learned_prefix") + ", ".join(learned))
             else:
-                status_var.set("Texto copiado! Nenhuma palavra alterada foi detectada.")
+                status_var.set(self.t("learn_no_diff"))
 
         tk.Button(
-            pad_frame, text="Aprender da frase e Copiar", command=learn_from_sentence,
+            pad_frame, text=self.t("learn_btn1"), command=learn_from_sentence,
             bg="#0284C7", fg="#FFFFFF", activebackground="#0369A1", activeforeground="#FFFFFF",
             relief="flat", font=("Segoe UI", 9, "bold"), padx=12, pady=6, cursor="hand2",
         ).pack(anchor="e", pady=(0, 12))
@@ -664,7 +740,7 @@ class VoiceTypeApp:
         # Seção 2: Ensinar manualmente (De -> Para)
         tk.Label(
             pad_frame,
-            text="2. Ou ensine uma palavra/frase diretamente:",
+            text=self.t("learn_sec2"),
             bg="#0F172A", fg=lbl_fg, font=("Segoe UI", 10, "bold"), anchor="w",
         ).pack(fill="x")
 
@@ -673,13 +749,13 @@ class VoiceTypeApp:
 
         left_col = tk.Frame(row, bg="#0F172A")
         left_col.pack(side="left", fill="x", expand=True, padx=(0, 6))
-        tk.Label(left_col, text="Quando transcrever (errado):", bg="#0F172A", fg=muted_fg, font=("Segoe UI", 8)).pack(anchor="w")
+        tk.Label(left_col, text=self.t("learn_wrong_lbl"), bg="#0F172A", fg=muted_fg, font=("Segoe UI", 8)).pack(anchor="w")
         wrong_entry = tk.Entry(left_col, bg=entry_bg, fg="#FFFFFF", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10))
         wrong_entry.pack(fill="x", ipady=4, pady=(2, 0))
 
         right_col = tk.Frame(row, bg="#0F172A")
         right_col.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        tk.Label(right_col, text="Corrigir para (certo):", bg="#0F172A", fg=muted_fg, font=("Segoe UI", 8)).pack(anchor="w")
+        tk.Label(right_col, text=self.t("learn_right_lbl"), bg="#0F172A", fg=muted_fg, font=("Segoe UI", 8)).pack(anchor="w")
         right_entry = tk.Entry(right_col, bg=entry_bg, fg="#FFFFFF", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10))
         right_entry.pack(fill="x", ipady=4, pady=(2, 0))
 
@@ -690,19 +766,19 @@ class VoiceTypeApp:
                 wrong_entry.delete(0, "end")
                 right_entry.delete(0, "end")
                 refresh_list()
-                status_var.set(f"Aprendido: '{w_txt}' → '{r_txt}'")
+                status_var.set(f"{self.t('learn_added')} '{w_txt}' → '{r_txt}'")
             else:
-                status_var.set("Preencha os dois campos com palavras diferentes.")
+                status_var.set(self.t("learn_invalid"))
 
         tk.Button(
-            pad_frame, text="Adicionar correção", command=add_manual,
+            pad_frame, text=self.t("learn_btn2"), command=add_manual,
             bg="#10B981", fg="#FFFFFF", activebackground="#059669", activeforeground="#FFFFFF",
             relief="flat", font=("Segoe UI", 9, "bold"), padx=12, pady=5, cursor="hand2",
         ).pack(anchor="e", pady=(2, 10))
 
         # Seção 3: Lista de correções salvas
         tk.Label(
-            pad_frame, text="Correções aprendidas:",
+            pad_frame, text=self.t("learn_sec3"),
             bg="#0F172A", fg=muted_fg, font=("Segoe UI", 9), anchor="w",
         ).pack(fill="x")
 
@@ -728,13 +804,13 @@ class VoiceTypeApp:
                 del repl[key]
                 save_config(self.cfg)
                 refresh_list()
-                status_var.set(f"Removido: '{key}'")
+                status_var.set(f"{self.t('learn_removed')} '{key}'")
 
         bottom_row = tk.Frame(pad_frame, bg="#0F172A")
         bottom_row.pack(fill="x")
         tk.Label(bottom_row, textvariable=status_var, bg="#0F172A", fg="#38BDF8", font=("Segoe UI", 8), anchor="w").pack(side="left", fill="x", expand=True)
         tk.Button(
-            bottom_row, text="Remover selecionada", command=remove_selected,
+            bottom_row, text=self.t("learn_remove"), command=remove_selected,
             bg="#334155", fg="#E2E8F0", activebackground="#475569", activeforeground="#FFFFFF",
             relief="flat", font=("Segoe UI", 8), padx=8, pady=4, cursor="hand2",
         ).pack(side="right")
@@ -792,6 +868,14 @@ class VoiceTypeApp:
                     self.hide_floating()
                 elif kind == "open_learn":
                     self.open_learn_dialog()
+                elif kind == "rebuild_ui_lang":
+                    self._build_popup_menu()
+                    if self.tray_icon is not None:
+                        try:
+                            self.tray_icon.menu = self._build_tray_menu()
+                            self.tray_icon.update_menu()
+                        except Exception:
+                            pass
                 elif kind == "quit":
                     self._cleanup_and_exit()
         except queue.Empty:
@@ -811,7 +895,7 @@ class VoiceTypeApp:
             pass
 
     # --- System Tray ---
-    def _run_tray(self):
+    def _build_tray_menu(self) -> pystray.Menu:
         def on_toggle(_icon, _item):
             self.ui_queue.put(("toggle", None))
 
@@ -845,6 +929,25 @@ class VoiceTypeApp:
         def is_paste_mode_checked(mode_name: str):
             return lambda _item: self.cfg.get("paste_mode", "clipboard") == mode_name
 
+        def make_speech_lang_cb(lang_code: str):
+            def _cb(_icon, _item):
+                self.cfg["language"] = lang_code
+                save_config(self.cfg)
+            return _cb
+
+        def is_speech_lang_checked(lang_code: str):
+            return lambda _item: self.cfg.get("language", "auto") == lang_code
+
+        def make_ui_lang_cb(ui_code: str):
+            def _cb(_icon, _item):
+                self.cfg["ui_language"] = ui_code
+                save_config(self.cfg)
+                self.ui_queue.put(("rebuild_ui_lang", None))
+            return _cb
+
+        def is_ui_lang_checked(ui_code: str):
+            return lambda _item: self.cfg.get("ui_language", "en") == ui_code
+
         def make_model_cb(size_name: str):
             def _cb(_icon, _item):
                 threading.Thread(target=self._load_model_worker, args=(size_name,), daemon=True).start()
@@ -862,49 +965,66 @@ class VoiceTypeApp:
             self.ui_queue.put(("quit", None))
 
         menu_items = [
-            pystray.MenuItem("Gravar / Parar (Alt+Q)", on_toggle, default=True),
-            pystray.MenuItem("Ensinar correção...", on_open_learn),
-            pystray.MenuItem("Copiar última transcrição", on_copy_last),
+            pystray.MenuItem(self.t("record_toggle"), on_toggle, default=True),
+            pystray.MenuItem(self.t("learn_correction"), on_open_learn),
+            pystray.MenuItem(self.t("copy_last"), on_copy_last),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem(
-                "Mostrar botão flutuante",
+                self.t("show_floating"),
                 on_show_hide,
                 checked=lambda _item: self.cfg.get("show_floating", True),
             ),
             pystray.MenuItem(
-                "Colar automaticamente (Auto-Paste)",
+                self.t("auto_paste"),
                 on_toggle_auto_paste,
                 checked=lambda _item: self.cfg.get("auto_paste", True),
             ),
             pystray.MenuItem(
-                "Modo de inserção",
+                self.t("insert_mode"),
                 pystray.Menu(
-                    pystray.MenuItem("Clipboard (Ctrl+V — mais rápido)", make_paste_mode_cb("clipboard"), checked=is_paste_mode_checked("clipboard")),
-                    pystray.MenuItem("Digitar direto (ideal para terminais)", make_paste_mode_cb("type"), checked=is_paste_mode_checked("type")),
+                    pystray.MenuItem(self.t("mode_clipboard"), make_paste_mode_cb("clipboard"), checked=is_paste_mode_checked("clipboard")),
+                    pystray.MenuItem(self.t("mode_type"), make_paste_mode_cb("type"), checked=is_paste_mode_checked("type")),
                 ),
             ),
             pystray.MenuItem(
-                "Som de aviso",
+                self.t("sound_alerts"),
                 on_toggle_sound,
                 checked=lambda _item: self.cfg.get("sound_feedback", True),
             ),
             pystray.MenuItem(
-                "Modelo Whisper (C++)",
+                self.t("speech_lang"),
                 pystray.Menu(
-                    pystray.MenuItem("base (mais rápido)", make_model_cb("base"), checked=is_model_checked("base")),
-                    pystray.MenuItem("small (recomendado)", make_model_cb("small"), checked=is_model_checked("small")),
-                    pystray.MenuItem("large-v3-turbo (máxima precisão)", make_model_cb("large-v3-turbo"), checked=is_model_checked("large-v3-turbo")),
+                    pystray.MenuItem(self.t("lang_auto"), make_speech_lang_cb("auto"), checked=is_speech_lang_checked("auto")),
+                    pystray.MenuItem("English", make_speech_lang_cb("en"), checked=is_speech_lang_checked("en")),
+                    pystray.MenuItem("Português", make_speech_lang_cb("pt"), checked=is_speech_lang_checked("pt")),
+                    pystray.MenuItem("Español", make_speech_lang_cb("es"), checked=is_speech_lang_checked("es")),
+                ),
+            ),
+            pystray.MenuItem(
+                self.t("ui_lang"),
+                pystray.Menu(
+                    pystray.MenuItem("English", make_ui_lang_cb("en"), checked=is_ui_lang_checked("en")),
+                    pystray.MenuItem("Português (BR)", make_ui_lang_cb("pt"), checked=is_ui_lang_checked("pt")),
+                ),
+            ),
+            pystray.MenuItem(
+                self.t("whisper_model"),
+                pystray.Menu(
+                    pystray.MenuItem(self.t("model_base"), make_model_cb("base"), checked=is_model_checked("base")),
+                    pystray.MenuItem(self.t("model_small"), make_model_cb("small"), checked=is_model_checked("small")),
+                    pystray.MenuItem(self.t("model_turbo"), make_model_cb("large-v3-turbo"), checked=is_model_checked("large-v3-turbo")),
                 ),
             ),
             pystray.Menu.SEPARATOR,
         ]
         if (self.cfg.get("support_url") or "").strip():
-            menu_items.append(pystray.MenuItem("Apoiar o projeto", on_support))
-        menu_items.append(pystray.MenuItem("Sair", on_quit))
+            menu_items.append(pystray.MenuItem(self.t("support"), on_support))
+        menu_items.append(pystray.MenuItem(self.t("quit"), on_quit))
 
-        menu = pystray.Menu(*menu_items)
+        return pystray.Menu(*menu_items)
 
-        self.tray_icon = pystray.Icon("VoiceType", create_tray_image(self.state), "VoiceType", menu)
+    def _run_tray(self):
+        self.tray_icon = pystray.Icon("VoiceType", create_tray_image(self.state), "VoiceType", self._build_tray_menu())
         self.tray_icon.run()
 
     def show_floating(self):
