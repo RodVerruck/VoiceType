@@ -66,7 +66,8 @@ DEFAULT_CONFIG = {
 
 I18N = {
     "en": {
-        "record_toggle": "Record / Stop (Alt+Q)",
+        "record_toggle": "Record / Stop",
+        "change_hotkey": "Change hotkey...",
         "learn_correction": "Learn correction...",
         "copy_last": "Copy last transcription",
         "show_floating": "Show floating button",
@@ -85,6 +86,13 @@ I18N = {
         "model_turbo": "large-v3-turbo (best accuracy)",
         "support": "Support this project",
         "quit": "Quit",
+        "hotkey_title": "VoiceType — Change Hotkey",
+        "hotkey_desc": "Choose a preset or press/type a custom hotkey:",
+        "hotkey_presets": "Quick presets (terminal-friendly):",
+        "hotkey_custom": "Custom (pynput format, e.g. <f9>, <pause>, <ctrl>+<alt>+r):",
+        "hotkey_save": "Save & Apply",
+        "hotkey_saved": "Hotkey active:",
+        "hotkey_invalid": "Invalid hotkey format.",
         "learn_title": "VoiceType — Learn Correction",
         "learn_sec1": "1. Fix last transcription (edit what went wrong):",
         "learn_btn1": "Learn from sentence & Copy",
@@ -102,7 +110,8 @@ I18N = {
         "learn_removed": "Removed:",
     },
     "pt": {
-        "record_toggle": "Gravar / Parar (Alt+Q)",
+        "record_toggle": "Gravar / Parar",
+        "change_hotkey": "Alterar atalho...",
         "learn_correction": "Ensinar correção...",
         "copy_last": "Copiar última transcrição",
         "show_floating": "Mostrar botão flutuante",
@@ -121,6 +130,13 @@ I18N = {
         "model_turbo": "large-v3-turbo (máxima precisão)",
         "support": "Apoiar o projeto",
         "quit": "Sair",
+        "hotkey_title": "VoiceType — Alterar Atalho",
+        "hotkey_desc": "Escolha um atalho rápido ou digite o seu:",
+        "hotkey_presets": "Atalhos recomendados (não digitam no terminal):",
+        "hotkey_custom": "Personalizado (ex.: <f9>, <pause>, <ctrl>+<alt>+r):",
+        "hotkey_save": "Salvar e Aplicar",
+        "hotkey_saved": "Atalho ativo:",
+        "hotkey_invalid": "Formato de atalho inválido.",
         "learn_title": "VoiceType — Ensinar Correção",
         "learn_sec1": "1. Corrigir última transcrição (edite o que ficou errado):",
         "learn_btn1": "Aprender da frase e Copiar",
@@ -282,9 +298,14 @@ class VoiceTypeApp:
         lang = self.cfg.get("ui_language", "en")
         return I18N.get(lang, I18N["en"]).get(key, I18N["en"].get(key, key))
 
+    def _hotkey_label(self) -> str:
+        hk = self.cfg.get("hotkey", "<alt>+q")
+        return hk.replace("<", "").replace(">", "").replace("+", " + ").title()
+
     def _build_popup_menu(self):
         self.popup_menu.delete(0, "end")
-        self.popup_menu.add_command(label=self.t("record_toggle"), command=self.toggle_recording)
+        self.popup_menu.add_command(label=f"{self.t('record_toggle')} ({self._hotkey_label()})", command=self.toggle_recording)
+        self.popup_menu.add_command(label=self.t("change_hotkey"), command=self.open_hotkey_dialog)
         self.popup_menu.add_command(label=self.t("learn_correction"), command=self.open_learn_dialog)
         self.popup_menu.add_command(label=self.t("copy_last"), command=self.copy_last_text)
         self.popup_menu.add_separator()
@@ -819,6 +840,79 @@ class VoiceTypeApp:
         if not original_text.strip():
             wrong_entry.focus_set()
 
+    def open_hotkey_dialog(self):
+        if getattr(self, "_hk_win", None) is not None:
+            try:
+                if self._hk_win.winfo_exists():
+                    self._hk_win.lift()
+                    self._hk_win.focus_force()
+                    return
+            except Exception:
+                pass
+
+        win = tk.Toplevel(self.root)
+        self._hk_win = win
+        win.title(self.t("hotkey_title"))
+        win.configure(bg="#0F172A")
+        win.attributes("-topmost", True)
+        win.resizable(False, False)
+
+        w, h = 420, 270
+        sx = (win.winfo_screenwidth() - w) // 2
+        sy = (win.winfo_screenheight() - h) // 2
+        win.geometry(f"{w}x{h}+{sx}+{sy}")
+
+        frame = tk.Frame(win, bg="#0F172A", padx=16, pady=14)
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(frame, text=self.t("hotkey_desc"), bg="#0F172A", fg="#E2E8F0", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(frame, text=self.t("hotkey_presets"), bg="#0F172A", fg="#94A3B8", font=("Segoe UI", 8), anchor="w").pack(fill="x", pady=(8, 4))
+
+        presets_row = tk.Frame(frame, bg="#0F172A")
+        presets_row.pack(fill="x", pady=(0, 10))
+
+        hk_var = tk.StringVar(value=self.cfg.get("hotkey", "<alt>+q"))
+        status_var = tk.StringVar(value="")
+
+        for label, code in [("F9", "<f9>"), ("F8", "<f8>"), ("Pause", "<pause>"), ("Ctrl+Alt+Space", "<ctrl>+<alt>+<space>"), ("Alt+Q", "<alt>+q")]:
+            tk.Button(
+                presets_row, text=label, command=lambda c=code: hk_var.set(c),
+                bg="#1E293B", fg="#E2E8F0", activebackground="#0284C7", activeforeground="#FFFFFF",
+                relief="flat", font=("Segoe UI", 8, "bold"), padx=8, pady=4, cursor="hand2",
+            ).pack(side="left", padx=(0, 6))
+
+        tk.Label(frame, text=self.t("hotkey_custom"), bg="#0F172A", fg="#94A3B8", font=("Segoe UI", 8), anchor="w").pack(fill="x", pady=(2, 2))
+        entry = tk.Entry(frame, textvariable=hk_var, bg="#1E293B", fg="#FFFFFF", insertbackground="#38BDF8", relief="flat", font=("Segoe UI", 10))
+        entry.pack(fill="x", ipady=5)
+
+        def save_hk():
+            new_hk = hk_var.get().strip().lower()
+            if not new_hk:
+                status_var.set(self.t("hotkey_invalid"))
+                return
+            try:
+                # Valida formato com pynput antes de aplicar
+                test_listener = keyboard.GlobalHotKeys({new_hk: lambda: None})
+                del test_listener
+            except Exception:
+                status_var.set(self.t("hotkey_invalid"))
+                return
+
+            self.cfg["hotkey"] = new_hk
+            save_config(self.cfg)
+            self._restart_hotkey_listener()
+            self.ui_queue.put(("rebuild_ui_lang", None))
+            status_var.set(f"{self.t('hotkey_saved')} {self._hotkey_label()}")
+
+        bottom = tk.Frame(frame, bg="#0F172A")
+        bottom.pack(fill="x", pady=(14, 0))
+        tk.Label(bottom, textvariable=status_var, bg="#0F172A", fg="#38BDF8", font=("Segoe UI", 8), anchor="w").pack(side="left", fill="x", expand=True)
+        tk.Button(
+            bottom, text=self.t("hotkey_save"), command=save_hk,
+            bg="#0284C7", fg="#FFFFFF", activebackground="#0369A1", activeforeground="#FFFFFF",
+            relief="flat", font=("Segoe UI", 9, "bold"), padx=12, pady=6, cursor="hand2",
+        ).pack(side="right")
+
     # --- Fila de eventos da UI ---
     def _process_ui_queue(self):
         try:
@@ -868,6 +962,8 @@ class VoiceTypeApp:
                     self.hide_floating()
                 elif kind == "open_learn":
                     self.open_learn_dialog()
+                elif kind == "open_hotkey":
+                    self.open_hotkey_dialog()
                 elif kind == "rebuild_ui_lang":
                     self._build_popup_menu()
                     if self.tray_icon is not None:
@@ -894,6 +990,15 @@ class VoiceTypeApp:
         except Exception:
             pass
 
+    def _restart_hotkey_listener(self):
+        if self.hotkey_listener is not None:
+            try:
+                self.hotkey_listener.stop()
+            except Exception:
+                pass
+            self.hotkey_listener = None
+        self._start_hotkey_listener()
+
     # --- System Tray ---
     def _build_tray_menu(self) -> pystray.Menu:
         def on_toggle(_icon, _item):
@@ -911,6 +1016,9 @@ class VoiceTypeApp:
 
         def on_open_learn(_icon, _item):
             self.ui_queue.put(("open_learn", None))
+
+        def on_open_hotkey(_icon, _item):
+            self.ui_queue.put(("open_hotkey", None))
 
         def on_toggle_sound(_icon, _item):
             self.cfg["sound_feedback"] = not self.cfg.get("sound_feedback", True)
@@ -965,7 +1073,8 @@ class VoiceTypeApp:
             self.ui_queue.put(("quit", None))
 
         menu_items = [
-            pystray.MenuItem(self.t("record_toggle"), on_toggle, default=True),
+            pystray.MenuItem(f"{self.t('record_toggle')} ({self._hotkey_label()})", on_toggle, default=True),
+            pystray.MenuItem(self.t("change_hotkey"), on_open_hotkey),
             pystray.MenuItem(self.t("learn_correction"), on_open_learn),
             pystray.MenuItem(self.t("copy_last"), on_copy_last),
             pystray.Menu.SEPARATOR,
