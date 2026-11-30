@@ -649,7 +649,7 @@ class VoiceTypeApp:
                 "no_context": True,
             }
             if not is_large:
-                kwargs["beam_search"] = {"beam_size": 2, "patience": -1.0}
+                kwargs["beam_search"] = {"beam_size": 4, "patience": -1.0}
             if prompt:
                 kwargs["initial_prompt"] = prompt
 
@@ -1072,6 +1072,24 @@ class VoiceTypeApp:
         def on_quit(_icon, _item):
             self.ui_queue.put(("quit", None))
 
+        def _model_exists(size_name: str) -> bool:
+            return any(
+                os.path.exists(os.path.join(MODELS_DIR, fn))
+                for fn in (f"ggml-{size_name}-q8_0.bin", f"ggml-{size_name}-q5_0.bin", f"ggml-{size_name}.bin")
+            )
+
+        available_models = [
+            (key, label)
+            for key, label in [
+                ("base", self.t("model_base")),
+                ("small", self.t("model_small")),
+                ("large-v3-turbo", self.t("model_turbo")),
+            ]
+            if _model_exists(key)
+        ]
+        if not available_models:
+            available_models = [("small", self.t("model_small"))]
+
         menu_items = [
             pystray.MenuItem(f"{self.t('record_toggle')} ({self._hotkey_label()})", on_toggle, default=True),
             pystray.MenuItem(self.t("change_hotkey"), on_open_hotkey),
@@ -1119,9 +1137,10 @@ class VoiceTypeApp:
             pystray.MenuItem(
                 self.t("whisper_model"),
                 pystray.Menu(
-                    pystray.MenuItem(self.t("model_base"), make_model_cb("base"), checked=is_model_checked("base")),
-                    pystray.MenuItem(self.t("model_small"), make_model_cb("small"), checked=is_model_checked("small")),
-                    pystray.MenuItem(self.t("model_turbo"), make_model_cb("large-v3-turbo"), checked=is_model_checked("large-v3-turbo")),
+                    *[
+                        pystray.MenuItem(label, make_model_cb(key), checked=is_model_checked(key))
+                        for key, label in available_models
+                    ]
                 ),
             ),
             pystray.Menu.SEPARATOR,
