@@ -63,6 +63,7 @@ DEFAULT_CONFIG = {
     "hotkey": "<alt>+q",
     "sound_feedback": True,
     "auto_paste": True,
+    "paste_mode": "clipboard",
     "show_floating": True,
     "support_url": "https://ko-fi.com/rodrigoverruck",
     "pos_x": None,
@@ -226,7 +227,22 @@ class VoiceTypeApp:
         except Exception:
             pass
 
-    def _do_paste(self):
+    def _do_paste(self, text: str = ""):
+        mode = self.cfg.get("paste_mode", "clipboard")
+        if mode == "type" and text:
+            def _type_worker():
+                try:
+                    for ch in text:
+                        try:
+                            self.kb_controller.type(ch)
+                        except Exception:
+                            pass
+                        time.sleep(0.002)
+                except Exception:
+                    pass
+            threading.Thread(target=_type_worker, daemon=True).start()
+            return
+
         try:
             with self.kb_controller.pressed(keyboard.Key.ctrl):
                 self.kb_controller.tap("v")
@@ -741,7 +757,7 @@ class VoiceTypeApp:
                         self.last_text = payload
                         pyperclip.copy(payload)
                         if self.cfg.get("auto_paste", True):
-                            self.root.after(90, self._do_paste)
+                            self.root.after(90, lambda t=payload: self._do_paste(t))
                         self._set_state("copied")
                         self._beep("done")
                         self.root.after(1600, lambda: self._set_state("idle") if not self.recording else None)
@@ -820,6 +836,15 @@ class VoiceTypeApp:
             self.cfg["auto_paste"] = not self.cfg.get("auto_paste", True)
             save_config(self.cfg)
 
+        def make_paste_mode_cb(mode_name: str):
+            def _cb(_icon, _item):
+                self.cfg["paste_mode"] = mode_name
+                save_config(self.cfg)
+            return _cb
+
+        def is_paste_mode_checked(mode_name: str):
+            return lambda _item: self.cfg.get("paste_mode", "clipboard") == mode_name
+
         def make_model_cb(size_name: str):
             def _cb(_icon, _item):
                 threading.Thread(target=self._load_model_worker, args=(size_name,), daemon=True).start()
@@ -850,6 +875,13 @@ class VoiceTypeApp:
                 "Colar automaticamente (Auto-Paste)",
                 on_toggle_auto_paste,
                 checked=lambda _item: self.cfg.get("auto_paste", True),
+            ),
+            pystray.MenuItem(
+                "Modo de inserção",
+                pystray.Menu(
+                    pystray.MenuItem("Clipboard (Ctrl+V — mais rápido)", make_paste_mode_cb("clipboard"), checked=is_paste_mode_checked("clipboard")),
+                    pystray.MenuItem("Digitar direto (ideal para terminais)", make_paste_mode_cb("type"), checked=is_paste_mode_checked("type")),
+                ),
             ),
             pystray.MenuItem(
                 "Som de aviso",
